@@ -684,6 +684,15 @@ function createCustomError(errorObject) {
   return customError;
 }
 
+// Normalize brand names by removing accents (Validation Rule 1), converting to lowercase, and trimming whitespace
+function normalizeBrandName(name: string): string {
+    return name
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .trim()
+}
+
 export {
   stringOrNullForDb,
   arrayToCSV,
@@ -741,4 +750,5 @@ export {
   decodeHtml,
   createCustomError,
   stringToHash,
+  normalizeBrandName
 };

@@ -5,6 +5,7 @@ data/
 !/.dockerignore
 package-lock.json
 yarn-error.log
+yarn.lock
 output/
 eval.json
 token.json
