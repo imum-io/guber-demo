@@ -1,53 +1,96 @@
-import { Job } from "bullmq"
 import { countryCodes, dbServers, EngineType } from "../config/enums"
-import { ContextType } from "../libs/logger"
-import { jsonOrStringForDb, jsonOrStringToJson, stringOrNullForDb, stringToHash } from "../utils"
 import _ from "lodash"
 import { sources } from "../sites/sources"
-import items from "./../../pharmacyItems.json"
-import connections from "./../../brandConnections.json"
+import { isEdgeCaseBrandMatch } from "./brandValidation"
+const itemsUrl = "https://storage.googleapis.com/guber-public/brands-task-files/pharmacyItems.json";
+const connectionsUrl = "https://storage.googleapis.com/guber-public/brands-task-files/brandConnections.json";
+const mappingsUrl = "https://storage.googleapis.com/guber-public/brands-task-files/brandsMapping.json";
 
-type BrandsMapping = {
-    [key: string]: string[]
+
+let items: any[] = [];
+async function fetchItems() {
+    const response = await fetch(itemsUrl);
+    if (!response.ok) {
+        throw new Error(`Failed to fetch items from ${itemsUrl}`);
+    }
+    items = await response.json();
 }
+(async () => {
+    await fetchItems();
+})();
 
-export async function getBrandsMapping(): Promise<BrandsMapping> {
-    const brandConnections = connections
+let connections: Record<string, string[]> = {};
 
-    // Create a map to track brand relationships
-    const brandMap = new Map<string, Set<string>>()
-
-    brandConnections.forEach(({ manufacturer_p1, manufacturers_p2 }) => {
-        const brand1 = manufacturer_p1.toLowerCase()
-        const brands2 = manufacturers_p2.toLowerCase()
-        const brand2Array = brands2.split(";").map((b) => b.trim())
-        if (!brandMap.has(brand1)) {
-            brandMap.set(brand1, new Set())
-        }
-        brand2Array.forEach((brand2) => {
-            if (!brandMap.has(brand2)) {
-                brandMap.set(brand2, new Set())
-            }
-            brandMap.get(brand1)!.add(brand2)
-            brandMap.get(brand2)!.add(brand1)
-        })
-    })
-
-    // Convert the flat map to an object for easier usage
-    const flatMapObject: Record<string, string[]> = {}
-
-    brandMap.forEach((relatedBrands, brand) => {
-        flatMapObject[brand] = Array.from(relatedBrands)
-    })
-
-    return flatMapObject
+async function fetchConnections() {
+    const response = await fetch(connectionsUrl);
+    if (!response.ok) {
+        throw new Error(`Failed to fetch connections from ${connectionsUrl}`);
+    }
+    connections = await response.json();
 }
+(async () => {
+    await fetchConnections();
+})();
 
-async function getPharmacyItems(countryCode: countryCodes, source: sources, versionKey: string, mustExist = true) {
-    const finalProducts = items
+let mappings: any = {};
 
-    return finalProducts
+// type BrandsMapping = {
+//     [key: string]: string[]
+// }
+
+async function fetchMappings() {
+    const response = await fetch(mappingsUrl);
+    if (!response.ok) {
+        throw new Error(`Failed to fetch mappings from ${mappingsUrl}`);
+    }
+    mappings = await response.json();
 }
+(async () => {
+    await fetchMappings();
+})();
+
+export type BrandsMapping = Record<string, string[]>;
+
+export async function getBrandsMapping(): Promise<BrandsMapping & {
+    __canonical__: Record<string, string>;
+  }> {
+    const flatMapRaw: BrandsMapping = mappings as BrandsMapping;
+    const flatMap: BrandsMapping = { ...flatMapRaw }; // shallow copy
+  
+    /* ---------- canonical map generation ---------- */
+    const canonical: Record<string, string> = {};
+    const visited = new Set<string>();
+  
+    const graph: Record<string, string[]> = connections;
+  
+    for (const brand of Object.keys(graph)) {
+      if (visited.has(brand)) continue;
+  
+      // BFS over the connection graph
+      const queue = [brand];
+      const component: Set<string> = new Set();
+  
+      while (queue.length) {
+        const current = queue.pop()!;
+        if (component.has(current)) continue;
+        component.add(current);
+        visited.add(current);
+        (graph[current] || []).forEach((n) => queue.push(n));
+      }
+  
+      const canonicalName = [...component].sort()[0]; // lexicographically smallest
+      component.forEach((b) => (canonical[b] = canonicalName));
+    }
+  
+    // Attach helper map (non-enumerable keeps JSON stringify unaffected)
+    Object.defineProperty(flatMap, "__canonical__", {
+      value: canonical,
+      enumerable: false,
+      writable: false,
+    });
+  
+    return flatMap as BrandsMapping & { __canonical__: Record<string, string> };
+  }
 
 export function checkBrandIsSeparateTerm(input: string, brand: string): boolean {
     // Escape any special characters in the brand name for use in a regular expression
@@ -66,43 +109,29 @@ export function checkBrandIsSeparateTerm(input: string, brand: string): boolean 
     return atBeginningOrEnd || separateTerm
 }
 
-export async function assignBrandIfKnown(countryCode: countryCodes, source: sources, job?: Job) {
-    const context = { scope: "assignBrandIfKnown" } as ContextType
-
-    const brandsMapping = await getBrandsMapping()
-
-    const versionKey = "assignBrandIfKnown"
-    let products = await getPharmacyItems(countryCode, source, versionKey, false)
-    let counter = 0
-    for (let product of products) {
-        counter++
-
-        if (product.m_id) {
-            // Already exists in the mapping table, probably no need to update
-            continue
-        }
-
-        let matchedBrands = []
-        for (const brandKey in brandsMapping) {
-            const relatedBrands = brandsMapping[brandKey]
-            for (const brand of relatedBrands) {
-                if (matchedBrands.includes(brand)) {
-                    continue
-                }
-                const isBrandMatch = checkBrandIsSeparateTerm(product.title, brand)
-                if (isBrandMatch) {
-                    matchedBrands.push(brand)
-                }
-            }
-        }
-        console.log(`${product.title} -> ${_.uniq(matchedBrands)}`)
-        const sourceId = product.source_id
-        const meta = { matchedBrands }
-        const brand = matchedBrands.length ? matchedBrands[0] : null
-
-        const key = `${source}_${countryCode}_${sourceId}`
-        const uuid = stringToHash(key)
-
-        // Then brand is inserted into product mapping table
+export async function assignBrandIfKnown(lt: countryCodes, APO: sources, product: {
+    title: string
+}) {
+    const brandsMapping = await getBrandsMapping();
+    const canonical = brandsMapping.__canonical__;
+  
+    let matched: string[] = [];
+  
+    for (const brand of Object.keys(brandsMapping)) {
+      if (isEdgeCaseBrandMatch(product.title, brand)) {
+        matched.push(canonical[brand] || brand); // resolve to canonical
+      }
     }
-}
+  
+    // De-duplicate and prioritise the earliest occurrence
+    matched = _.uniq(matched).sort(
+      (a, b) =>
+        product.title.toLowerCase().indexOf(a.toLowerCase()) -
+        product.title.toLowerCase().indexOf(b.toLowerCase()),
+    );
+  
+    /* Guarantee only one brand in a connected group */
+    const chosenBrand = matched[0] ?? null;
+  
+    return chosenBrand;
+  }
