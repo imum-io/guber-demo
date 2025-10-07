@@ -6,6 +6,7 @@ import _ from "lodash"
 import { sources } from "../sites/sources"
 import items from "./../../pharmacyItems.json"
 import connections from "./../../brandConnections.json"
+import {BrandDetectionService} from "./BrandDetectionService";
 
 type BrandsMapping = {
     [key: string]: string[]
@@ -69,7 +70,8 @@ export function checkBrandIsSeparateTerm(input: string, brand: string): boolean 
 export async function assignBrandIfKnown(countryCode: countryCodes, source: sources, job?: Job) {
     const context = { scope: "assignBrandIfKnown" } as ContextType
 
-    const brandsMapping = await getBrandsMapping()
+    const brandsMapping = await getBrandsMapping();
+    const brandService = BrandDetectionService.initialize(brandsMapping);
 
     const versionKey = "assignBrandIfKnown"
     let products = await getPharmacyItems(countryCode, source, versionKey, false)
