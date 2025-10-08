@@ -12,3 +12,6 @@ token.json
 !.env.example
 matching
 misc/
+brandConnections.json
+brandsMapping.json
+pharmacyItems.json
