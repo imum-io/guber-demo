@@ -70,8 +70,8 @@ export function checkBrandIsSeparateTerm(input: string, brand: string): boolean 
 export async function assignBrandIfKnown(countryCode: countryCodes, source: sources, job?: Job) {
     const context = { scope: "assignBrandIfKnown" } as ContextType
 
-    const brandsMapping = await getBrandsMapping();
-    const brandService = BrandDetectionService.initialize(brandsMapping);
+    const brandsMapping = await getBrandsMapping()
+    const brandService = BrandDetectionService.initialize(brandsMapping)
 
     const versionKey = "assignBrandIfKnown"
     let products = await getPharmacyItems(countryCode, source, versionKey, false)
@@ -84,23 +84,12 @@ export async function assignBrandIfKnown(countryCode: countryCodes, source: sour
             continue
         }
 
-        let matchedBrands = []
-        for (const brandKey in brandsMapping) {
-            const relatedBrands = brandsMapping[brandKey]
-            for (const brand of relatedBrands) {
-                if (matchedBrands.includes(brand)) {
-                    continue
-                }
-                const isBrandMatch = checkBrandIsSeparateTerm(product.title, brand)
-                if (isBrandMatch) {
-                    matchedBrands.push(brand)
-                }
-            }
-        }
-        console.log(`${product.title} -> ${_.uniq(matchedBrands)}`)
+        const { brand, meta } = brandService.detectBrandFromTitle(product.title)
+
+        const aliases = meta.matchedAliases.map(a => a.alias);
+        console.log(`${product.title} -> ${aliases}`)
+
         const sourceId = product.source_id
-        const meta = { matchedBrands }
-        const brand = matchedBrands.length ? matchedBrands[0] : null
 
         const key = `${source}_${countryCode}_${sourceId}`
         const uuid = stringToHash(key)
