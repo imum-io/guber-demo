@@ -110,6 +110,15 @@ export function normalizeText(text: string): string {
         .trim()
 }
 
+/**
+ * Check if brand should be ignored/blacklisted
+ * Returns true for brands that should not be matched (BIO, NEB)
+ */
+export function isBlacklisted(brand: string): boolean {
+    const blacklistedBrands = ["bio", "neb"]
+    return blacklistedBrands.includes(brand.toLowerCase())
+}
+
 export function checkBrandIsSeparateTerm(input: string, brand: string): boolean {
     // Normalize both input and brand for consistent matching (handles diacritics)
     const normalizedInput = normalizeText(input)
@@ -153,6 +162,10 @@ export async function assignBrandIfKnown(countryCode: countryCodes, source: sour
             const relatedBrands = brandsMapping[brandKey]
             for (const brand of relatedBrands) {
                 if (matchedBrands.includes(brand)) {
+                    continue
+                }
+                // Skip blacklisted brands (BIO, NEB)
+                if (isBlacklisted(brand)) {
                     continue
                 }
                 const isBrandMatch = checkBrandIsSeparateTerm(product.title, brand)
