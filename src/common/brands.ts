@@ -119,6 +119,7 @@ export async function assignBrandIfKnown(countryCode: countryCodes, source: sour
     const context = { scope: "assignBrandIfKnown" } as ContextType
 
     const brandsMapping = await getBrandsMapping()
+    const canonicalMapping = buildCanonicalBrandMapping(brandsMapping)
 
     const versionKey = "assignBrandIfKnown"
     let products = await getPharmacyItems(countryCode, source, versionKey, false)
@@ -147,7 +148,9 @@ export async function assignBrandIfKnown(countryCode: countryCodes, source: sour
         console.log(`${product.title} -> ${_.uniq(matchedBrands)}`)
         const sourceId = product.source_id
         const meta = { matchedBrands }
-        const brand = matchedBrands.length ? matchedBrands[0] : null
+        // Map matched brands to canonical brands for consistency
+        const canonicalBrands = matchedBrands.map(b => canonicalMapping.get(b) || b)
+        const brand = canonicalBrands.length ? canonicalBrands[0] : null
 
         const key = `${source}_${countryCode}_${sourceId}`
         const uuid = stringToHash(key)
