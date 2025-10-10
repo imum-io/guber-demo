@@ -177,6 +177,13 @@ export function validateBrandPosition(brand: string, position: number): boolean 
 }
 
 export function checkBrandIsSeparateTerm(input: string, brand: string): boolean {
+    // Special case: HAPPY must be matched capitalized (case-sensitive)
+    if (brand.toLowerCase() === "happy") {
+        const escapedBrand = "HAPPY".replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+        const caseSensitiveMatch = new RegExp(`\\b${escapedBrand}\\b`).test(input)
+        return caseSensitiveMatch
+    }
+    
     // Normalize both input and brand for consistent matching (handles diacritics)
     const normalizedInput = normalizeText(input)
     const normalizedBrand = normalizeText(brand)
