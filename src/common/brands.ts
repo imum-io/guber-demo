@@ -245,9 +245,21 @@ export async function assignBrandIfKnown(countryCode: countryCodes, source: sour
         console.log(`${product.title} -> ${_.uniq(matchedBrands)}`)
         const sourceId = product.source_id
         const meta = { matchedBrands }
-        // Map matched brands to canonical brands for consistency
-        const canonicalBrands = matchedBrands.map(b => canonicalMapping.get(b) || b)
-        const brand = canonicalBrands.length ? canonicalBrands[0] : null
+        
+        // Prioritize brands by position (earliest in title wins)
+        let bestBrand = null
+        if (matchedBrands.length > 0) {
+            const brandsWithPositions = matchedBrands.map(b => ({
+                brand: b,
+                position: getBrandPosition(product.title, b)
+            }))
+            // Sort by position (ascending) and pick the first
+            brandsWithPositions.sort((a, b) => a.position - b.position)
+            bestBrand = brandsWithPositions[0].brand
+        }
+        
+        // Map to canonical brand for consistency
+        const brand = bestBrand ? (canonicalMapping.get(bestBrand) || bestBrand) : null
 
         const key = `${source}_${countryCode}_${sourceId}`
         const uuid = stringToHash(key)
