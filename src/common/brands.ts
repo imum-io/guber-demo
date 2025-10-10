@@ -147,6 +147,35 @@ export function getBrandPosition(title: string, brand: string): number {
     return -1
 }
 
+/**
+ * Validate brand position according to business rules
+ * - Some brands MUST be at the beginning (position 0)
+ * - Some brands can be at beginning OR 2nd word (position 0 or 1)
+ * - All other brands can be anywhere
+ */
+export function validateBrandPosition(brand: string, position: number): boolean {
+    if (position === -1) {
+        return false
+    }
+    
+    const normalizedBrand = normalizeText(brand)
+    
+    // Brands that MUST be at the beginning (position 0 only)
+    const frontOnlyBrands = ["rich", "rff", "flex", "ultra", "gum", "beauty", "orto", "free", "112", "kin", "happy"]
+    if (frontOnlyBrands.includes(normalizedBrand)) {
+        return position === 0
+    }
+    
+    // Brands that can be at front OR 2nd word (position 0 or 1)
+    const flexiblePositionBrands = ["heel", "contour", "nero", "rsv"]
+    if (flexiblePositionBrands.includes(normalizedBrand)) {
+        return position === 0 || position === 1
+    }
+    
+    // All other brands can be at any position
+    return true
+}
+
 export function checkBrandIsSeparateTerm(input: string, brand: string): boolean {
     // Normalize both input and brand for consistent matching (handles diacritics)
     const normalizedInput = normalizeText(input)
@@ -198,7 +227,11 @@ export async function assignBrandIfKnown(countryCode: countryCodes, source: sour
                 }
                 const isBrandMatch = checkBrandIsSeparateTerm(product.title, brand)
                 if (isBrandMatch) {
-                    matchedBrands.push(brand)
+                    // Validate brand position (some brands must be at beginning)
+                    const position = getBrandPosition(product.title, brand)
+                    if (validateBrandPosition(brand, position)) {
+                        matchedBrands.push(brand)
+                    }
                 }
             }
         }
