@@ -119,6 +119,34 @@ export function isBlacklisted(brand: string): boolean {
     return blacklistedBrands.includes(brand.toLowerCase())
 }
 
+/**
+ * Get the position of a brand in the title (word-based, 0-indexed)
+ * Returns -1 if brand is not found
+ * Example: "BIODERMA atoderm cream" -> "atoderm" is at position 1
+ */
+export function getBrandPosition(title: string, brand: string): number {
+    const normalizedTitle = normalizeText(title)
+    const normalizedBrand = normalizeText(brand)
+    const words = normalizedTitle.split(/\s+/)
+    
+    // Check single-word match first
+    const singleWordIndex = words.indexOf(normalizedBrand)
+    if (singleWordIndex !== -1) {
+        return singleWordIndex
+    }
+    
+    // Check multi-word brand match
+    const brandWords = normalizedBrand.split(/\s+/)
+    for (let i = 0; i <= words.length - brandWords.length; i++) {
+        const slice = words.slice(i, i + brandWords.length).join(" ")
+        if (slice === normalizedBrand) {
+            return i
+        }
+    }
+    
+    return -1
+}
+
 export function checkBrandIsSeparateTerm(input: string, brand: string): boolean {
     // Normalize both input and brand for consistent matching (handles diacritics)
     const normalizedInput = normalizeText(input)
