@@ -43,6 +43,55 @@ export async function getBrandsMapping(): Promise<BrandsMapping> {
     return flatMapObject
 }
 
+/**
+ * Build canonical brand mapping using Union-Find algorithm
+ * Ensures all brands in a connected group map to the same canonical brand
+ * This solves the consistency problem where "baff-bombz" and "zimpli kids" should always resolve to the same brand
+ */
+export function buildCanonicalBrandMapping(brandsMapping: BrandsMapping): Map<string, string> {
+    const parent = new Map<string, string>()
+    
+    // Union-Find helper: Find root with path compression
+    function find(brand: string): string {
+        if (!parent.has(brand)) {
+            parent.set(brand, brand)
+        }
+        if (parent.get(brand) !== brand) {
+            parent.set(brand, find(parent.get(brand)!))
+        }
+        return parent.get(brand)!
+    }
+    
+    // Union-Find helper: Merge two brand groups
+    function union(brand1: string, brand2: string): void {
+        const root1 = find(brand1)
+        const root2 = find(brand2)
+        if (root1 !== root2) {
+            // Choose canonical brand: prefer alphabetically first for consistency
+            if (root1 < root2) {
+                parent.set(root2, root1)
+            } else {
+                parent.set(root1, root2)
+            }
+        }
+    }
+    
+    // Build connected components from brand mapping
+    for (const [brand, relatedBrands] of Object.entries(brandsMapping)) {
+        for (const relatedBrand of relatedBrands) {
+            union(brand, relatedBrand)
+        }
+    }
+    
+    // Create final mapping: every brand -> its canonical brand
+    const canonicalMapping = new Map<string, string>()
+    for (const brand of parent.keys()) {
+        canonicalMapping.set(brand, find(brand))
+    }
+    
+    return canonicalMapping
+}
+
 async function getPharmacyItems(countryCode: countryCodes, source: sources, versionKey: string, mustExist = true) {
     const finalProducts = items
 
