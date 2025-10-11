@@ -13,7 +13,7 @@ type BrandsMapping = {
 
 interface BrandConnection {
   manufacturer_p1: string;
-  manufacturers_p2: string; // or string[] if it's a list
+  manufacturers_p2: string;
 }
 
 function normalizeForMatching(input: string): string {
