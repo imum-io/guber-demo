@@ -16,6 +16,14 @@ interface BrandConnection {
   manufacturers_p2: string; // or string[] if it's a list
 }
 
+function normalizeForMatching(input: string): string {
+    let brand = input.trim()
+
+    // Rule 1: Babē = Babe
+    brand = brand.replace(/Babē/gi, 'Babe');
+
+    return brand
+}
 
 export async function getBrandsMapping(): Promise<BrandsMapping> {
     const brandConnections = connections
@@ -72,10 +80,62 @@ export function checkBrandIsSeparateTerm(input: string, brand: string): boolean 
     return atBeginningOrEnd || separateTerm
 }
 
+function computeCanonicalMap(brandsMapping: BrandsMapping): Record<string, string> {
+
+    // Build canonical mapping from brandsMapping (which is adjacency list)
+    const brandGraph = new Map<string, Set<string>>()
+    const allNodes = new Set<string>()
+
+    for (const [brand, related] of Object.entries(brandsMapping)) {
+        allNodes.add(brand)
+        for (const r of related) {
+            allNodes.add(r)
+        }
+    }
+
+    for (const brand of allNodes) {
+        brandGraph.set(brand, new Set())
+    }
+
+    for (const [brand, related] of Object.entries(brandsMapping)) {
+        for (const r of related) {
+            brandGraph.get(brand)!.add(r)
+            brandGraph.get(r)!.add(brand)
+        }
+    }
+
+    const visited = new Set<string>()
+    const canonicalMap: Record<string, string> = {}
+
+    for (const brand of allNodes) {
+        if (visited.has(brand)) continue
+        const component: string[] = []
+        const queue = [brand]
+        visited.add(brand)
+        while (queue.length) {
+            const cur = queue.shift()!
+            component.push(cur)
+            const neighbors = brandGraph.get(cur) || new Set()
+            for (const nb of neighbors) {
+                if (!visited.has(nb)) {
+                    visited.add(nb)
+                    queue.push(nb)
+                }
+            }
+        }
+        const canonical = component.sort()[0] // consistent choice
+        for (const b of component) {
+            canonicalMap[b] = canonical
+        }
+    }
+    return canonicalMap
+}
+
 export async function assignBrandIfKnown(countryCode: countryCodes, source: sources, job?: Job) {
     const context = { scope: "assignBrandIfKnown" } as ContextType
 
     const brandsMapping = await getBrandsMapping()
+    const canonicalMap = computeCanonicalMap(brandsMapping)
 
     const versionKey = "assignBrandIfKnown"
     let products = await getPharmacyItems(countryCode, source, versionKey, false)
@@ -89,23 +149,81 @@ export async function assignBrandIfKnown(countryCode: countryCodes, source: sour
         }
 
         let matchedBrands: string[] = [];
+        const normalizedTitle = normalizeForMatching(product.title)
+        const matchedBrandSet = new Set<string>();
 
+        // Collect all candidate brands that match
         for (const brandKey in brandsMapping) {
             const relatedBrands = brandsMapping[brandKey]
             for (const brand of relatedBrands) {
-                if (matchedBrands.includes(brand)) {
+                if (matchedBrandSet.has(brand)) continue
+
+                // Rule 2: ignore BIO, NEB
+                if (['BIO', 'NEB'].includes(brand.trim().toUpperCase())) {
                     continue
                 }
+
                 const isBrandMatch = checkBrandIsSeparateTerm(product.title, brand)
                 if (isBrandMatch) {
                     matchedBrands.push(brand)
+                    matchedBrandSet.add(brand)
                 }
             }
         }
-        console.log(`${product.title} -> ${_.uniq(matchedBrands)}`)
+
+        // Rules 3, 4, 6: Apply position-based validation rules
+        const prefixWords = ['RICH', 'RFF', 'flex', 'ultra', 'gum', 'beauty', 'orto', 'free', '112', 'kin', 'happy']
+        const secondPosWords = ['heel', 'contour', 'nero', 'rsv']
+
+        matchedBrands = matchedBrands.filter(brand => {
+            const titleWords = normalizedTitle.split(/\s+/).map(w => w.toLowerCase())
+            const brandLower = brand.toLowerCase()
+
+            // Rule 3: prefix words must be first
+            if (prefixWords.map(w => w.toLowerCase()).includes(brandLower)) {
+                if (brandLower === 'happy') {
+                    const firstWord = product.title.trim().split(/\s+/)[0] || ''
+                    if (firstWord !== 'HAPPY') {
+                        return false
+                    }
+                }
+                return titleWords[0] === brandLower
+            }
+
+            // Rule 4: if brand is in secondPosWords, must be in pos 0 or 1
+            if (secondPosWords.map(w => w.toLowerCase()).includes(brandLower)) {
+                return titleWords[0] === brandLower || titleWords[1] === brandLower
+            }
+
+            return true
+        })
+
+        // Rule 5: prioritize matches that appear at the beginning of the title
+        if (matchedBrands.length > 1) {
+            const titleLower = normalizedTitle.toLowerCase()
+            matchedBrands.sort((a, b) => {
+                const aStarts = titleLower.startsWith(a.toLowerCase())
+                const bStarts = titleLower.startsWith(b.toLowerCase())
+                if (aStarts && !bStarts) return -1
+                if (!aStarts && bStarts) return 1
+                return 0 // keep original order if tie
+            })
+        }
+
+        // Resolve to canonical brand using canonicalMap
+        let finalBrand: string | null = null
+        if (matchedBrands.length > 0) {
+            const firstMatch = matchedBrands[0]
+            // Use canonical representative if available
+            finalBrand = canonicalMap[firstMatch] || firstMatch
+        }
+
+        // console.log(`${product.title} -> ${_.uniq(matchedBrands)}`)
+        console.log(`${product.title} -> ${finalBrand} (candidates: ${_.uniq(matchedBrands).join(', ')})`);
+        
         const sourceId = product.source_id
         const meta = { matchedBrands }
-        const brand = matchedBrands.length ? matchedBrands[0] : null
+        const brand = finalBrand ? stringOrNullForDb(finalBrand) : 'NULL'
 
         const key = `${source}_${countryCode}_${sourceId}`
         const uuid = stringToHash(key)
