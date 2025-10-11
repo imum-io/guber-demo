@@ -1,14 +1,55 @@
+# Dependencies
 node_modules/
-data/
-.*
-!/.gitignore
-!/.dockerignore
-package-lock.json
-yarn-error.log
-output/
-eval.json
-token.json
-!.github
-!.env.example
-matching
-misc/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Build output
+dist/
+build/
+*.tsbuildinfo
+
+# Environment variables
+.env
+.env.local
+.env.*.local
+*.env
+!app.env.example
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+
+# Logs
+logs/
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+lerna-debug.log*
+
+# OS
+Thumbs.db
+
+# Testing
+coverage/
+*.lcov
+.nyc_output
+
+# Temporary files
+tmp/
+temp/
+*.tmp
+
+# Docker volumes
+# (keep .dockerignore in git)
+
+# Optional npm cache
+.npm
+
+# Optional eslint cache
+.eslintcache

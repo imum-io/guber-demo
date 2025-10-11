@@ -1,0 +1,50 @@
+# Dependencies
+node_modules
+npm-debug.log
+yarn-error.log
+
+# IDE
+.vscode
+.idea
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Git
+.git
+.gitignore
+.gitattributes
+
+# Documentation
+*.md
+!README.md
+
+# Docker
+Dockerfile*
+docker-compose*.yml
+.dockerignore
+
+# Test files
+*.test.ts
+*.spec.ts
+__tests__
+coverage
+
+# Environment
+.env.local
+.env.*.local
+
+# Build artifacts
+dist
+build
+*.log
+
+# Temporary files
+tmp
+temp
+*.tmp
+
