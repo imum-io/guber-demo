@@ -194,7 +194,8 @@ async function isImageUrl(url: string) {
 
       if (res.status == 200) {
         let contentType = res.headers["content-type"];
-        validated = contentType && contentType.match(/(image)+\//g).length != 0;
+        const matches = contentType?.match(/(image)+\//g);
+        validated = Array.isArray(matches) && matches.length > 0;
       }
       break;
     } catch (e) {
@@ -297,7 +298,9 @@ function getNodeText(elem) {
 
 function getTextNodeValueOfElem(elem) {
   let textElem = elem.contents().filter(function () {
-    return this.nodeType == 3;
+    function isTextNode(this: { nodeType: number }): boolean {
+      return this.nodeType === 3;
+    }
   });
   if (textElem) {
     const text = textElem.text();
@@ -308,7 +311,7 @@ function getTextNodeValueOfElem(elem) {
 }
 
 function getRandomArray(sumOfNumbers, numberOfMembers) {
-  let randomArray = [];
+  let randomArray: number[] = [];
   for (let index = 0; index < numberOfMembers - 1; index++) {
     let randomNum = randomBetween(0, sumOfNumbers - 10);
     randomArray.push(randomNum);
@@ -430,7 +433,7 @@ function formatToDatePredefined(value, format?) {
 
   for (let format of formats) {
     if (value.length === format.length) {
-      formatted = formatToDate(value, format);
+      let formatted: string | null = null;
       if (formatted) {
         break;
       }
@@ -562,7 +565,7 @@ function getHostNoTLD(url: string) {
   if (host) {
     let parts = host.split(".");
     parts.splice(parts.length - 1, 1);
-    hostNoTLD = parts.join(".");
+    let hostNoTLD: string | null = null;
   }
   return hostNoTLD;
 }
@@ -615,13 +618,14 @@ function validateBarcode(barcode: string) {
   return barcode?.match(/^\d.{9,}$/) || false;
 }
 
-function range(start, end, step = 1) {
-  let output = [];
+function range(start: number, end?: number, step: number = 1): number[] {
+  const output: number[] = [];
+  let _start = start;
+  let _end = typeof end === "undefined" ? start : end;
   if (typeof end === "undefined") {
-    end = start;
-    start = 0;
+    _start = 0;
   }
-  for (let i = start; i <= end; i += step) {
+  for (let i = _start; i <= _end; i += step) {
     output.push(i);
   }
   return output;
