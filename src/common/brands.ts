@@ -11,13 +11,19 @@ type BrandsMapping = {
     [key: string]: string[]
 }
 
+interface BrandConnection {
+  manufacturer_p1: string;
+  manufacturers_p2: string; // or string[] if it's a list
+}
+
+
 export async function getBrandsMapping(): Promise<BrandsMapping> {
     const brandConnections = connections
 
     // Create a map to track brand relationships
     const brandMap = new Map<string, Set<string>>()
 
-    brandConnections.forEach(({ manufacturer_p1, manufacturers_p2 }) => {
+    brandConnections.forEach(({ manufacturer_p1, manufacturers_p2}: BrandConnection) => {
         const brand1 = manufacturer_p1.toLowerCase()
         const brands2 = manufacturers_p2.toLowerCase()
         const brand2Array = brands2.split(";").map((b) => b.trim())
@@ -82,7 +88,8 @@ export async function assignBrandIfKnown(countryCode: countryCodes, source: sour
             continue
         }
 
-        let matchedBrands = []
+        let matchedBrands: string[] = [];
+
         for (const brandKey in brandsMapping) {
             const relatedBrands = brandsMapping[brandKey]
             for (const brand of relatedBrands) {
