@@ -32,10 +32,9 @@ RUN yarn install --frozen-lockfile --production
 COPY --from=builder /app/src ./src
 COPY --from=builder /app/tsconfig.json ./
 
-# Copy JSON data files from docs folder
-COPY --from=builder /app/docs/brandConnections.json ./
-COPY --from=builder /app/docs/brandsMapping.json ./
-COPY --from=builder /app/docs/pharmacyItems.json ./
+# Note: JSON files are NOT copied to image
+# When DB_ON=false: mount JSON files as volumes (dev/testing)
+# When DB_ON=true: connect to real database (production)
 
 # Install ts-node for runtime TypeScript execution
 RUN yarn add ts-node typescript @types/node --dev

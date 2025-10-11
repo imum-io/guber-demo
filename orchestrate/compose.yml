@@ -9,6 +9,7 @@ services:
     container_name: guber-app
     environment:
       NODE_ENV: development
+      DB_ON: "false"  # Set to "true" to use real database
     volumes:
       # Mount source code for development
       - ../src:/app/src
