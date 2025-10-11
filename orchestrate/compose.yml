@@ -12,10 +12,10 @@ services:
     volumes:
       # Mount source code for development
       - ../src:/app/src
-      # Mount JSON data files
-      - ../brandConnections.json:/app/brandConnections.json:ro
-      - ../brandsMapping.json:/app/brandsMapping.json:ro
-      - ../pharmacyItems.json:/app/pharmacyItems.json:ro
+      # Mount JSON data files from docs folder
+      - ../docs/brandConnections.json:/app/brandConnections.json:ro
+      - ../docs/brandsMapping.json:/app/brandsMapping.json:ro
+      - ../docs/pharmacyItems.json:/app/pharmacyItems.json:ro
       # Mount config
       - ../package.json:/app/package.json:ro
       - ../tsconfig.json:/app/tsconfig.json:ro

@@ -30,8 +30,12 @@ RUN yarn install --frozen-lockfile --production
 
 # Copy built application from builder
 COPY --from=builder /app/src ./src
-COPY --from=builder /app/*.json ./
 COPY --from=builder /app/tsconfig.json ./
+
+# Copy JSON data files from docs folder
+COPY --from=builder /app/docs/brandConnections.json ./
+COPY --from=builder /app/docs/brandsMapping.json ./
+COPY --from=builder /app/docs/pharmacyItems.json ./
 
 # Install ts-node for runtime TypeScript execution
 RUN yarn add ts-node typescript @types/node --dev
