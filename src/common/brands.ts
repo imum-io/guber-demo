@@ -6,99 +6,97 @@ import _ from "lodash"
 import { sources } from "../sites/sources"
 import items from "./../../pharmacyItems.json"
 import connections from "./../../brandConnections.json"
+import mapping from "./../../brandsMapping.json"
+import { brandsToRemove, firstWord, secondWord } from "../config/variables"
 
 type BrandsMapping = {
     [key: string]: string[]
 }
 
-export async function getBrandsMapping(): Promise<BrandsMapping> {
-    const brandConnections = connections
+function brandMatchesPosition(productNameParts: string[], brand: string): boolean {
+  const brandLower = brand.toLowerCase()
 
-    // Create a map to track brand relationships
-    const brandMap = new Map<string, Set<string>>()
+  if (brandsToRemove.has(brandLower)) {
+    return false
+  }
 
-    brandConnections.forEach(({ manufacturer_p1, manufacturers_p2 }) => {
-        const brand1 = manufacturer_p1.toLowerCase()
-        const brands2 = manufacturers_p2.toLowerCase()
-        const brand2Array = brands2.split(";").map((b) => b.trim())
-        if (!brandMap.has(brand1)) {
-            brandMap.set(brand1, new Set())
-        }
-        brand2Array.forEach((brand2) => {
-            if (!brandMap.has(brand2)) {
-                brandMap.set(brand2, new Set())
-            }
-            brandMap.get(brand1)!.add(brand2)
-            brandMap.get(brand2)!.add(brand1)
-        })
-    })
+  if (brand.toUpperCase() === "HAPPY" && !productNameParts.includes("HAPPY")) {
+    return false
+  }
 
-    // Convert the flat map to an object for easier usage
-    const flatMapObject: Record<string, string[]> = {}
+  if (firstWord.has(brandLower)) {
+    return productNameParts[0]?.toLowerCase() === brandLower
+  }
 
-    brandMap.forEach((relatedBrands, brand) => {
-        flatMapObject[brand] = Array.from(relatedBrands)
-    })
+  if (secondWord.has(brandLower)) {
+    return (
+      productNameParts[0]?.toLowerCase() === brandLower ||
+      productNameParts[1]?.toLowerCase() === brandLower
+    )
+  }
 
-    return flatMapObject
+  return productNameParts.some(word => word.toLowerCase() === brandLower)
 }
 
-async function getPharmacyItems(countryCode: countryCodes, source: sources, versionKey: string, mustExist = true) {
-    const finalProducts = items
+export function matchBrandNameInTitle(title: string, brands: string[]): string[] {
+  const normalizedTitle = title.trim().replace(/[^\w\s]/g, " ")
+  const productNameParts = normalizedTitle.split(/\s+/)
 
-    return finalProducts
+  const matchedBrands: { brand: string; atBeginning: boolean }[] = []
+
+  for (let i = 0; i < brands.length; i++) {
+    const originalBrand = brands[i]
+    const normalizedBrand = brands[i]
+
+    if (!brandMatchesPosition(productNameParts, originalBrand)) continue
+
+    const atBeginning = productNameParts[0]?.toLowerCase() === normalizedBrand
+    matchedBrands.push({ brand: originalBrand, atBeginning })
+  }
+
+  matchedBrands.sort((a, b) =>
+    a.atBeginning === b.atBeginning ? 0 : a.atBeginning ? -1 : 1
+  )
+
+  return [...new Set(matchedBrands.map(m => m.brand))]
 }
 
-export function checkBrandIsSeparateTerm(input: string, brand: string): boolean {
-    // Escape any special characters in the brand name for use in a regular expression
-    const escapedBrand = brand.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
 
-    // Check if the brand is at the beginning or end of the string
-    const atBeginningOrEnd = new RegExp(
-        `^(?:${escapedBrand}\\s|.*\\s${escapedBrand}\\s.*|.*\\s${escapedBrand})$`,
-        "i"
-    ).test(input)
+export function getCanonicalBrand(brand: string): string {
+  const lower = brand.toLowerCase()
+  return mapping[lower] || brand
+}
 
-    // Check if the brand is a separate term in the string
-    const separateTerm = new RegExp(`\\b${escapedBrand}\\b`, "i").test(input)
-
-    // The brand should be at the beginning, end, or a separate term
-    return atBeginningOrEnd || separateTerm
+async function getPharmacyItems(
+  countryCode: countryCodes,
+  source: sources,
+  versionKey: string,
+  mustExist = true
+) {
+  return items
 }
 
 export async function assignBrandIfKnown(countryCode: countryCodes, source: sources, job?: Job) {
     const context = { scope: "assignBrandIfKnown" } as ContextType
 
-    const brandsMapping = await getBrandsMapping()
-
+    const brandsMapping = mapping as BrandsMapping;
     const versionKey = "assignBrandIfKnown"
     let products = await getPharmacyItems(countryCode, source, versionKey, false)
-    let counter = 0
     for (let product of products) {
-        counter++
-
         if (product.m_id) {
             // Already exists in the mapping table, probably no need to update
             continue
         }
+      const allBrands = Object.keys(brandsMapping)
+      product.title = product.title.toLowerCase().replace("babē", "babe");
+      let matchedBrands = matchBrandNameInTitle(product.title, allBrands)
 
-        let matchedBrands = []
-        for (const brandKey in brandsMapping) {
-            const relatedBrands = brandsMapping[brandKey]
-            for (const brand of relatedBrands) {
-                if (matchedBrands.includes(brand)) {
-                    continue
-                }
-                const isBrandMatch = checkBrandIsSeparateTerm(product.title, brand)
-                if (isBrandMatch) {
-                    matchedBrands.push(brand)
-                }
-            }
-        }
+      if (matchedBrands.length === 0) continue
+
+      const canonicalBrand = getCanonicalBrand(matchedBrands[0])
         console.log(`${product.title} -> ${_.uniq(matchedBrands)}`)
-        const sourceId = product.source_id
-        const meta = { matchedBrands }
-        const brand = matchedBrands.length ? matchedBrands[0] : null
+        const sourceId = product.source_id || product.sourceId
+        if (!sourceId) continue
 
         const key = `${source}_${countryCode}_${sourceId}`
         const uuid = stringToHash(key)
