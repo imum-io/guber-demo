@@ -7,6 +7,11 @@ import { sources } from "../sites/sources"
 import items from "./../../pharmacyItems.json"
 import connections from "./../../brandConnections.json"
 
+const ignoredBrands = ["BIO", "NEB"];
+const frontOnlyBrands = ["RICH", "RFF", "flex", "ultra", "gum", "orto", "free", "112", "kin", "happy"];
+const frontOrSecondBrands = ["heel", "contour", "nero", "rsv"];
+const caseSensitiveBrands = ["HAPPY"];
+
 type BrandsMapping = {
     [key: string]: string[]
 }
@@ -49,31 +54,104 @@ async function getPharmacyItems(countryCode: countryCodes, source: sources, vers
     return finalProducts
 }
 
-export function checkBrandIsSeparateTerm(input: string, brand: string): boolean {
-    // Escape any special characters in the brand name for use in a regular expression
-    const escapedBrand = brand.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+export function checkBrandIsSeparateTerm(input: string, brand: string, options: { frontOnly?: boolean; frontOrSecond?: boolean; caseSensitive?: boolean } = {}): boolean {
+    // // Escape any special characters in the brand name for use in a regular expression
+    // const escapedBrand = brand.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
 
-    // Check if the brand is at the beginning or end of the string
-    const atBeginningOrEnd = new RegExp(
-        `^(?:${escapedBrand}\\s|.*\\s${escapedBrand}\\s.*|.*\\s${escapedBrand})$`,
-        "i"
-    ).test(input)
+    // // Check if the brand is at the beginning or end of the string
+    // const atBeginningOrEnd = new RegExp(
+    //     `^(?:${escapedBrand}\\s|.*\\s${escapedBrand}\\s.*|.*\\s${escapedBrand})$`,
+    //     "i"
+    // ).test(input)
 
-    // Check if the brand is a separate term in the string
-    const separateTerm = new RegExp(`\\b${escapedBrand}\\b`, "i").test(input)
+    // // Check if the brand is a separate term in the string
+    // const separateTerm = new RegExp(`\\b${escapedBrand}\\b`, "i").test(input)
 
-    // The brand should be at the beginning, end, or a separate term
-    return atBeginningOrEnd || separateTerm
+    // // The brand should be at the beginning, end, or a separate term
+    // return atBeginningOrEnd || separateTerm
+
+
+
+    const normalizedInput = options.caseSensitive ? input : input.normalize("NFD").replace(/[̀-ͯ]/g, "");
+    const normalizedBrand = options.caseSensitive ? brand : brand.normalize("NFD").replace(/[̀-ͯ]/g, "");
+
+    const escapedBrand = normalizedBrand.replace(/[.*+?^${}()|[\\]/g, "\\$& ");
+
+    let pattern = `\\b${escapedBrand}\\b`;
+    let flags = options.caseSensitive ? "" : "i";
+
+    if (options.frontOnly) {
+        pattern = `^${pattern}`;
+    } else if (options.frontOrSecond) {
+        // This regex looks for the brand at the start of the string, or as the second word.
+        pattern = `^(\\w+\\s)?${pattern}`;
+    }
+
+    const regex = new RegExp(pattern, flags);
+    return regex.test(normalizedInput);
+
+}
+
+function createCanonicalMapping(brandsMapping: BrandsMapping): Record<string, string> {
+    const canonicalMapping: Record<string, string> = {};
+    const visited = new Set<string>();
+
+    for (const brand in brandsMapping) {
+        if (visited.has(brand)) {
+            continue;
+        }
+
+        const group = new Set<string>([brand])
+        const stack = [brand]
+        visited.add(brand)
+
+        while (stack.length > 0) {
+            const current = stack.pop()!
+            const neighbors = brandsMapping[current] || []
+            for (const neighbor of neighbors) {
+                if (!visited.has(neighbor)) {
+                    visited.add(neighbor)
+                    group.add(neighbor)
+                    stack.push(neighbor)
+                }
+            }
+        }
+        
+        const sortedGroup = Array.from(group).sort();
+        const canonicalBrand = sortedGroup[0];
+        for (const b of sortedGroup) {
+            canonicalMapping[b] = canonicalBrand;
+        }
+    }
+    return canonicalMapping;
+}
+
+function createGroupedCanonicalMapping(canonicalMapping: Record<string, string>): Record<string, string[]> {
+    const groupedMapping: Record<string, string[]> = {};
+    for (const brand in canonicalMapping) {
+        const canonical = canonicalMapping[brand];
+        if (!groupedMapping[canonical]) {
+            groupedMapping[canonical] = [];
+        }
+        groupedMapping[canonical].push(brand);
+    }
+    for (const canonical in groupedMapping) {
+        groupedMapping[canonical].sort();
+    }
+    return groupedMapping;
 }
 
 export async function assignBrandIfKnown(countryCode: countryCodes, source: sources, job?: Job) {
     const context = { scope: "assignBrandIfKnown" } as ContextType
 
     const brandsMapping = await getBrandsMapping()
+    const canonicalMapping = createCanonicalMapping(brandsMapping);
 
     const versionKey = "assignBrandIfKnown"
     let products = await getPharmacyItems(countryCode, source, versionKey, false)
     let counter = 0
+    const productMatches: Record<string, string[]> = {};
+
     for (let product of products) {
         counter++
 
@@ -82,27 +160,47 @@ export async function assignBrandIfKnown(countryCode: countryCodes, source: sour
             continue
         }
 
-        let matchedBrands = []
-        for (const brandKey in brandsMapping) {
-            const relatedBrands = brandsMapping[brandKey]
-            for (const brand of relatedBrands) {
-                if (matchedBrands.includes(brand)) {
-                    continue
-                }
-                const isBrandMatch = checkBrandIsSeparateTerm(product.title, brand)
-                if (isBrandMatch) {
-                    matchedBrands.push(brand)
+        let matchedBrands: { brand: string, index: number }[] = [];
+        const allBrandsFromMapping = _.uniq(_.flatten(Object.values(brandsMapping)).concat(Object.keys(brandsMapping)));
+        for (const brand of allBrandsFromMapping) {
+            const upperCaseBrand = brand.toUpperCase();
+            if (ignoredBrands.includes(upperCaseBrand)) {
+                continue;
+            }
+
+            const isBrandMatch = checkBrandIsSeparateTerm(product.title, brand, {
+                frontOnly: frontOnlyBrands.includes(upperCaseBrand),
+                frontOrSecond: frontOrSecondBrands.includes(upperCaseBrand),
+                caseSensitive: caseSensitiveBrands.includes(brand),
+            });
+
+            if (isBrandMatch) {
+                const index = product.title.toLowerCase().indexOf(brand.toLowerCase());
+                if (!matchedBrands.some(mb => mb.brand === brand)) {
+                    matchedBrands.push({ brand, index });
                 }
             }
         }
-        console.log(`${product.title} -> ${_.uniq(matchedBrands)}`)
-        const sourceId = product.source_id
-        const meta = { matchedBrands }
-        const brand = matchedBrands.length ? matchedBrands[0] : null
+        if (matchedBrands.length > 1) {
+            matchedBrands.sort((a, b) => a.index - b.index);
+        }
 
+        const finalMatchedBrands = matchedBrands.map(mb => mb.brand);
+        const canonicalBrands = _.uniq(finalMatchedBrands.map(b => canonicalMapping[b]).filter(b => b));
+        productMatches[product.title]=canonicalBrands; 
+
+        console.log(`${product.title} -> ${canonicalBrands}`)
+        const sourceId = product.source_id
+        const meta = { matchedBrands: canonicalBrands }
+        const brandToAssign = canonicalBrands.length ? canonicalBrands[0] : null
         const key = `${source}_${countryCode}_${sourceId}`
         const uuid = stringToHash(key)
 
         // Then brand is inserted into product mapping table
     }
+
+    const fs = require('fs');
+    fs.writeFileSync('products_with_brands.json', JSON.stringify(productMatches, null, 4));
+    const groupedCanonicalMapping = createGroupedCanonicalMapping(canonicalMapping)
+    fs.writeFileSync('final_brands_mapping.json', JSON.stringify(groupedCanonicalMapping, null, 4));
 }
